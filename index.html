@@ -309,6 +309,12 @@
       <span class="badge" id="envBadge">100% 本地离线 · 不上传文件</span>
     </header>
 
+    <div class="btn-row" id="officeActiveRow" style="display:none;">
+      <button type="button" class="btn-primary" id="btnConvertActive" style="width:100%; padding:10px 14px;">
+        ⚡ 转换当前打开的工作簿（本表转换）
+      </button>
+    </div>
+
     <section class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="拖入或点击选择 WPS 表格文件">
       <div class="dropzone-icon" aria-hidden="true">📊</div>
       <p class="dropzone-title">将 WPS 表格拖到这里</p>
@@ -369,17 +375,166 @@
       const btnClear = document.getElementById("btnClear");
       const fileList = document.getElementById("fileList");
       const envBadge = document.getElementById("envBadge");
+      const officeActiveRow = document.getElementById("officeActiveRow");
+      const btnConvertActive = document.getElementById("btnConvertActive");
 
       const convertedResults = [];
+      let isInExcelHost = false;
+
+      function bytesToBase64(u8) {
+        let bin = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < u8.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+        }
+        return btoa(bin);
+      }
+
+      async function openInExcelDirect(bytes) {
+        if (typeof window.Excel === "undefined" || typeof window.Excel.createWorkbook !== "function") {
+          throw new Error("当前 Excel 版本不支持直接打开，请点击下载按钮。");
+        }
+        const b64 = bytesToBase64(bytes);
+        await window.Excel.createWorkbook(b64);
+      }
+
+      function getCurrentWorkbookBytes() {
+        return new Promise((resolve, reject) => {
+          if (
+            typeof window.Office === "undefined" ||
+            !window.Office.context ||
+            !window.Office.context.document ||
+            typeof window.Office.context.document.getFileAsync !== "function"
+          ) {
+            reject(new Error("当前环境不支持读取打开中的工作簿。"));
+            return;
+          }
+          window.Office.context.document.getFileAsync(
+            window.Office.FileType.Compressed,
+            { sliceSize: 4194304 },
+            (result) => {
+              if (result.status !== window.Office.AsyncResultStatus.Succeeded) {
+                reject(new Error(result.error ? result.error.message : "读取当前工作簿失败"));
+                return;
+              }
+              const file = result.value;
+              const sliceCount = file.sliceCount;
+              const chunks = new Array(sliceCount);
+              let received = 0;
+
+              function getSlice(idx) {
+                file.getSliceAsync(idx, (sliceRes) => {
+                  if (sliceRes.status !== window.Office.AsyncResultStatus.Succeeded) {
+                    file.closeAsync();
+                    reject(new Error(sliceRes.error ? sliceRes.error.message : "读取分片失败"));
+                    return;
+                  }
+                  const data = sliceRes.value.data;
+                  chunks[idx] = data instanceof Uint8Array ? data : new Uint8Array(data);
+                  received++;
+                  if (received === sliceCount) {
+                    file.closeAsync();
+                    const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+                    const merged = new Uint8Array(totalLen);
+                    let offset = 0;
+                    for (const c of chunks) {
+                      merged.set(c, offset);
+                      offset += c.length;
+                    }
+                    resolve(merged.buffer);
+                  } else {
+                    getSlice(idx + 1);
+                  }
+                });
+              }
+
+              if (sliceCount === 0) {
+                file.closeAsync();
+                reject(new Error("当前工作簿为空。"));
+              } else {
+                getSlice(0);
+              }
+            }
+          );
+        });
+      }
 
       // 如果运行在 Excel Office Web Add-in 侧边栏中，初始化 Office.onReady
       window.addEventListener("load", () => {
         if (typeof window.Office !== "undefined" && typeof window.Office.onReady === "function") {
           window.Office.onReady((info) => {
             if (info && info.host) {
+              isInExcelHost = true;
               envBadge.textContent = "Excel 加载项已就绪 · 本地离线";
+              officeActiveRow.style.display = "flex";
             }
           });
+        }
+      });
+
+      btnConvertActive.addEventListener("click", async () => {
+        btnConvertActive.disabled = true;
+        btnConvertActive.textContent = "正在读取并转换当前工作簿...";
+        const { card, meta } = createCard("当前打开的工作簿");
+        try {
+          const buf = await getCurrentWorkbookBytes();
+          const { bytes, stats } = await window.WpsExcelConverter.convertWpsWorkbook(buf);
+          const outName = "当前工作簿_Excel兼容版.xlsx";
+          const blob = new Blob([bytes], {
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          });
+
+          if (stats.convertedImages === 0 && stats.removedMacroNames.length === 0) {
+            meta.className = "file-meta err";
+            meta.textContent =
+              "未检测到 WPS 嵌入图片数据（Excel 打开原表时可能已自动丢弃 WPS 私有图片区）。请直接把原 .xlsx 文件拖入上方虚线框转换！";
+          } else {
+            convertedResults.push({ outName, blob, bytes, stats });
+            const macroInfo = stats.removedMacroNames.length
+              ? ` · 清理异常宏 ${stats.removedMacroNames.length} 项`
+              : "";
+            meta.className = "file-meta ok";
+            meta.textContent = `转换成功：${stats.convertedImages} 张图片 / ${stats.sheetsProcessed} 个表${macroInfo}`;
+
+            const actions = document.createElement("div");
+            actions.className = "btn-row";
+
+            const openBtn = document.createElement("button");
+            openBtn.type = "button";
+            openBtn.className = "btn-primary btn-sm";
+            openBtn.textContent = "在 Excel 打开";
+            openBtn.addEventListener("click", async () => {
+              try {
+                await openInExcelDirect(bytes);
+              } catch (e) {
+                alert(e.message || String(e));
+              }
+            });
+            actions.appendChild(openBtn);
+
+            const dlBtn = document.createElement("button");
+            dlBtn.type = "button";
+            dlBtn.className = "btn-secondary btn-sm";
+            dlBtn.textContent = "下载";
+            dlBtn.addEventListener("click", () => triggerDownload(blob, outName));
+            actions.appendChild(dlBtn);
+
+            card.appendChild(actions);
+            updateBatchBar();
+
+            // 尝试直接在 Excel 新窗口打开转换结果
+            try {
+              await openInExcelDirect(bytes);
+            } catch (_) {
+              triggerDownload(blob, outName);
+            }
+          }
+        } catch (err) {
+          meta.className = "file-meta err";
+          meta.textContent = "本表转换失败：" + (err && err.message ? err.message : String(err));
+        } finally {
+          btnConvertActive.disabled = false;
+          btnConvertActive.textContent = "⚡ 转换当前打开的工作簿（本表转换）";
         }
       });
 
@@ -469,15 +624,42 @@
             meta.className = "file-meta ok";
             meta.textContent = `转换成功：${stats.convertedImages} 张图片 / ${stats.sheetsProcessed} 个表${macroInfo}`;
 
+            const actions = document.createElement("div");
+            actions.className = "btn-row";
+
+            if (isInExcelHost && typeof window.Excel !== "undefined" && typeof window.Excel.createWorkbook === "function") {
+              const openBtn = document.createElement("button");
+              openBtn.type = "button";
+              openBtn.className = "btn-primary btn-sm";
+              openBtn.textContent = "在 Excel 打开";
+              openBtn.addEventListener("click", async () => {
+                try {
+                  await openInExcelDirect(bytes);
+                } catch (e) {
+                  alert(e.message || String(e));
+                }
+              });
+              actions.appendChild(openBtn);
+            }
+
             const dlBtn = document.createElement("button");
             dlBtn.type = "button";
-            dlBtn.className = "btn-primary btn-sm";
+            dlBtn.className = isInExcelHost ? "btn-secondary btn-sm" : "btn-primary btn-sm";
             dlBtn.textContent = "下载";
             dlBtn.addEventListener("click", () => triggerDownload(blob, outName));
-            card.appendChild(dlBtn);
+            actions.appendChild(dlBtn);
+            card.appendChild(actions);
 
             if (autoDl) {
-              triggerDownload(blob, outName);
+              if (isInExcelHost && typeof window.Excel !== "undefined" && typeof window.Excel.createWorkbook === "function") {
+                try {
+                  await openInExcelDirect(bytes);
+                } catch (_) {
+                  triggerDownload(blob, outName);
+                }
+              } else {
+                triggerDownload(blob, outName);
+              }
             }
           } catch (err) {
             meta.className = "file-meta err";
