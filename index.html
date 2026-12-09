@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WPS 表格转 Excel 兼容版</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-hover: #f0f5ff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --primary: #107c41;
+      --primary-hover: #0d6635;
+      --primary-soft: rgba(16, 124, 65, 0.10);
+      --danger: #cf222e;
+      --danger-soft: rgba(207, 34, 46, 0.10);
+      --radius: 12px;
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-hover: #1c2430;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --primary: #2da44e;
+        --primary-hover: #3fb950;
+        --primary-soft: rgba(45, 164, 78, 0.16);
+        --danger: #f85149;
+        --danger-soft: rgba(248, 81, 73, 0.16);
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .app {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 16px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .dropzone {
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px 16px;
+      text-align: center;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: var(--surface-hover);
+    }
+
+    .dropzone-icon {
+      font-size: 32px;
+      margin-bottom: 6px;
+    }
+
+    .dropzone-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 4px;
+    }
+
+    .dropzone-hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 0 0 14px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      font-family: inherit;
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    .options-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 2px;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+      color: var(--text);
+    }
+
+    .batch-actions {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+    }
+
+    .batch-actions.visible {
+      display: flex;
+    }
+
+    .summary-text {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .file-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: var(--shadow);
+    }
+
+    .file-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .file-name {
+      font-size: 13px;
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .file-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .file-meta.ok { color: var(--primary); }
+    .file-meta.err { color: var(--danger); }
+
+    .tips {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .tips strong {
+      color: var(--text);
+    }
+
+    .tips ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    .tips li {
+      margin: 3px 0;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="title-wrap">
+        <div class="logo" aria-hidden="true">X</div>
+        <div>
+          <h1>WPS 表格转 Excel 兼容版</h1>
+          <p class="subtitle">修复 DISPIMG 嵌入图片不显示 &amp; 异常宏无法打开</p>
+        </div>
+      </div>
+      <span class="badge" id="envBadge">100% 本地离线 · 不上传文件</span>
+    </header>
+
+    <section class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="拖入或点击选择 WPS 表格文件">
+      <div class="dropzone-icon" aria-hidden="true">📊</div>
+      <p class="dropzone-title">将 WPS 表格拖到这里</p>
+      <p class="dropzone-hint">支持 .xlsx / .xlsm，支持多文件或整个文件夹一键批量转换</p>
+      <div class="btn-row">
+        <button type="button" class="btn-primary" id="btnPickFiles">选择文件（支持多选）</button>
+        <button type="button" class="btn-secondary" id="btnPickFolder">选择整个文件夹</button>
+      </div>
+      <input type="file" id="fileInput" accept=".xlsx,.xlsm" multiple>
+      <input type="file" id="folderInput" webkitdirectory directory multiple>
+    </section>
+
+    <div class="options-bar">
+      <label class="checkbox-label">
+        <input type="checkbox" id="chkAutoDownload" checked>
+        单文件转换完成后自动下载
+      </label>
+      <span>Windows / Mac / iPad 通用</span>
+    </div>
+
+    <div class="batch-actions" id="batchActions">
+      <span class="summary-text" id="summaryText"></span>
+      <div class="btn-row">
+        <button type="button" class="btn-primary btn-sm" id="btnDownloadZip">打包下载全部 (.zip)</button>
+        <button type="button" class="btn-secondary btn-sm" id="btnClear">清空列表</button>
+      </div>
+    </div>
+
+    <section class="file-list" id="fileList" aria-live="polite"></section>
+
+    <section class="tips">
+      <strong>转换说明：</strong>
+      <ul>
+        <li>自动将 WPS 独有的 <code>=DISPIMG(...)</code> 单元格图片无损转为 Excel 标准浮动图片，保持原比例居中贴合单元格并随单元格缩放。</li>
+        <li>自动清理导致 Office Excel 拒绝打开的旧版宏名称定义（如 <code>EVALUATE(#REF!)</code>）及 WPS 私有数据。</li>
+        <li>所有计算均在你的电脑/浏览器本地完成，报价单与客户资料不会上传至任何网络服务器。</li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- OFFICE_JS_SLOT -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js" async></script>
+  <!-- JSZIP_SLOT -->
+  <script src="./vendor/jszip.min.js"></script>
+  <!-- CONVERTER_SLOT -->
+  <script src="./converter.js"></script>
+  <script>
+    (function () {
+      const dropzone = document.getElementById("dropzone");
+      const fileInput = document.getElementById("fileInput");
+      const folderInput = document.getElementById("folderInput");
+      const btnPickFiles = document.getElementById("btnPickFiles");
+      const btnPickFolder = document.getElementById("btnPickFolder");
+      const chkAutoDownload = document.getElementById("chkAutoDownload");
+      const batchActions = document.getElementById("batchActions");
+      const summaryText = document.getElementById("summaryText");
+      const btnDownloadZip = document.getElementById("btnDownloadZip");
+      const btnClear = document.getElementById("btnClear");
+      const fileList = document.getElementById("fileList");
+      const envBadge = document.getElementById("envBadge");
+
+      const convertedResults = [];
+
+      // 如果运行在 Excel Office Web Add-in 侧边栏中，初始化 Office.onReady
+      window.addEventListener("load", () => {
+        if (typeof window.Office !== "undefined" && typeof window.Office.onReady === "function") {
+          window.Office.onReady((info) => {
+            if (info && info.host) {
+              envBadge.textContent = "Excel 加载项已就绪 · 本地离线";
+            }
+          });
+        }
+      });
+
+      function makeOutputName(origName) {
+        const dot = origName.lastIndexOf(".");
+        const stem = dot > 0 ? origName.slice(0, dot) : origName;
+        return stem + "_Excel兼容版.xlsx";
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+
+      function updateBatchBar() {
+        if (convertedResults.length === 0) {
+          batchActions.classList.remove("visible");
+          return;
+        }
+        batchActions.classList.add("visible");
+        const totalImgs = convertedResults.reduce((s, r) => s + r.stats.convertedImages, 0);
+        summaryText.textContent = `已完成 ${convertedResults.length} 个文件 · 共转换 ${totalImgs} 张图片`;
+        btnDownloadZip.style.display = convertedResults.length >= 2 ? "inline-block" : "none";
+      }
+
+      function createCard(name) {
+        const card = document.createElement("div");
+        card.className = "file-card";
+
+        const info = document.createElement("div");
+        info.className = "file-info";
+
+        const title = document.createElement("div");
+        title.className = "file-name";
+        title.textContent = name;
+
+        const meta = document.createElement("div");
+        meta.className = "file-meta";
+        meta.textContent = "正在转换...";
+
+        info.appendChild(title);
+        info.appendChild(meta);
+        card.appendChild(info);
+
+        fileList.prepend(card);
+        return { card, meta };
+      }
+
+      async function handleFiles(fileCollection) {
+        const validFiles = Array.from(fileCollection).filter((f) => {
+          const lower = f.name.toLowerCase();
+          return (
+            (lower.endsWith(".xlsx") || lower.endsWith(".xlsm")) &&
+            !f.name.startsWith("~$") &&
+            !f.name.includes("_Excel兼容版")
+          );
+        });
+
+        if (validFiles.length === 0) {
+          alert("未检测到有效的 .xlsx 或 .xlsm 文件。");
+          return;
+        }
+
+        const autoDl = chkAutoDownload.checked && validFiles.length === 1;
+
+        for (const file of validFiles) {
+          const { card, meta } = createCard(file.name);
+          try {
+            const buf = await file.arrayBuffer();
+            const { bytes, stats } = await window.WpsExcelConverter.convertWpsWorkbook(buf);
+            const outName = makeOutputName(file.name);
+            const blob = new Blob([bytes], {
+              type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+
+            convertedResults.push({ outName, blob, bytes, stats });
+
+            const macroInfo = stats.removedMacroNames.length
+              ? ` · 清理异常宏 ${stats.removedMacroNames.length} 项`
+              : "";
+            meta.className = "file-meta ok";
+            meta.textContent = `转换成功：${stats.convertedImages} 张图片 / ${stats.sheetsProcessed} 个表${macroInfo}`;
+
+            const dlBtn = document.createElement("button");
+            dlBtn.type = "button";
+            dlBtn.className = "btn-primary btn-sm";
+            dlBtn.textContent = "下载";
+            dlBtn.addEventListener("click", () => triggerDownload(blob, outName));
+            card.appendChild(dlBtn);
+
+            if (autoDl) {
+              triggerDownload(blob, outName);
+            }
+          } catch (err) {
+            meta.className = "file-meta err";
+            meta.textContent = "转换失败：" + (err && err.message ? err.message : String(err));
+          }
+          updateBatchBar();
+        }
+      }
+
+      btnPickFiles.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fileInput.value = "";
+        fileInput.click();
+      });
+
+      btnPickFolder.addEventListener("click", (e) => {
+        e.stopPropagation();
+        folderInput.value = "";
+        folderInput.click();
+      });
+
+      dropzone.addEventListener("click", () => {
+        fileInput.value = "";
+        fileInput.click();
+      });
+
+      dropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          fileInput.value = "";
+          fileInput.click();
+        }
+      });
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files.length) handleFiles(fileInput.files);
+      });
+
+      folderInput.addEventListener("change", () => {
+        if (folderInput.files.length) handleFiles(folderInput.files);
+      });
+
+      dropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+
+      dropzone.addEventListener("dragleave", () => {
+        dropzone.classList.remove("dragover");
+      });
+
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (e.dataTransfer && e.dataTransfer.files.length) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+
+      btnDownloadZip.addEventListener("click", async () => {
+        if (convertedResults.length === 0) return;
+        btnDownloadZip.disabled = true;
+        btnDownloadZip.textContent = "正在打包...";
+        try {
+          const bundle = new window.JSZip();
+          const usedNames = new Set();
+          for (const item of convertedResults) {
+            let name = item.outName;
+            let idx = 2;
+            while (usedNames.has(name)) {
+              name = item.outName.replace(/\.xlsx$/, `(${idx++}).xlsx`);
+            }
+            usedNames.add(name);
+            bundle.file(name, item.bytes);
+          }
+          const zipBlob = await bundle.generateAsync({ type: "blob" });
+          triggerDownload(zipBlob, "WPS转Excel兼容版_批量打包.zip");
+        } finally {
+          btnDownloadZip.disabled = false;
+          btnDownloadZip.textContent = "打包下载全部 (.zip)";
+        }
+      });
+
+      btnClear.addEventListener("click", () => {
+        convertedResults.length = 0;
+        fileList.innerHTML = "";
+        updateBatchBar();
+      });
+    })();
+  </script>
+</body>
+</html>
